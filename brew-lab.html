@@ -1,0 +1,1814 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Brew Lab — Coffee Builder</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            display: ['"Cormorant Garamond"', 'Georgia', 'serif'],
+            body: ['"DM Sans"', 'sans-serif'],
+          },
+        },
+      },
+    }
+  </script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body { background: #FAF6F0; color: #3D1F00; font-family: 'DM Sans', sans-serif; -webkit-font-smoothing: antialiased; margin: 0; }
+
+    .glass { background: rgba(255,255,255,0.45); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid rgba(255,255,255,0.62); }
+    .glass-dark { background: rgba(61,31,0,0.045); backdrop-filter: blur(8px); border: 1px solid rgba(61,31,0,0.07); }
+
+    /* Pint-glass wrapper */
+    .cup-wrapper {
+      position: relative; width: 240px; height: 330px;
+      filter: drop-shadow(0 8px 28px rgba(61,31,0,0.10)) drop-shadow(0 2px 6px rgba(61,31,0,0.06));
+    }
+    /* Liquid clipping area — shaped to glass interior (more pronounced taper) */
+    .cup-liquid {
+      position: absolute; inset: 0; overflow: hidden;
+      clip-path: polygon(8% 5%, 92% 5%, 84% 96%, 16% 96%);
+    }
+    /* Finish & reveal button */
+    .finish-btn {
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+      width: 100%; max-width: 240px; padding: 14px 20px;
+      border-radius: 18px; border: none; cursor: pointer;
+      background: #3D1F00; color: #FAF6F0;
+      font-family: 'DM Sans', sans-serif; font-size: 14px; font-weight: 500;
+      box-shadow: 0 6px 24px rgba(61,31,0,0.22), 0 2px 6px rgba(61,31,0,0.12);
+      transition: all 0.2s ease;
+    }
+    .finish-btn:hover { background: #2A1200; transform: translateY(-1px); box-shadow: 0 8px 28px rgba(61,31,0,0.28); }
+    .finish-btn:active { transform: translateY(0); }
+    .finish-btn:disabled { background: rgba(61,31,0,0.15); color: rgba(61,31,0,0.3); cursor: not-allowed; box-shadow: none; transform: none; }
+
+    /* Try-again button */
+    .try-again-btn {
+      display: flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 9px 20px; border-radius: 14px; border: 1.5px solid rgba(61,31,0,0.18);
+      background: transparent; color: rgba(61,31,0,0.6);
+      font-family: 'DM Sans', sans-serif; font-size: 12px; font-weight: 500;
+      cursor: pointer; transition: all 0.18s ease;
+    }
+    .try-again-btn:hover { background: rgba(61,31,0,0.05); border-color: rgba(61,31,0,0.3); }
+
+    /* Start button (task screens) */
+    .start-btn {
+      padding: 16px 56px; border-radius: 14px; border: none;
+      background: #8B5230; color: #FAF6F0;
+      font-family: 'DM Sans', sans-serif; font-size: 18px; font-weight: 500;
+      cursor: pointer; transition: all 0.2s ease;
+      box-shadow: 0 4px 20px rgba(139,82,48,0.28);
+    }
+    .start-btn:hover { background: #6E3E20; transform: translateY(-2px); box-shadow: 0 8px 28px rgba(139,82,48,0.36); }
+    .start-btn:active { transform: translateY(0); }
+
+    /* Task feedback banners */
+    .task-correct { background: rgba(52,168,83,0.09); border: 1px solid rgba(52,168,83,0.28); border-radius: 14px; padding: 12px 14px; margin-bottom: 12px; display: flex; align-items: flex-start; gap: 10; }
+    .task-wrong   { background: rgba(220,53,69,0.07); border: 1px solid rgba(220,53,69,0.22); border-radius: 14px; padding: 12px 14px; margin-bottom: 12px; display: flex; align-items: flex-start; gap: 10; }
+
+    /* Reveal animation */
+    @keyframes reveal-panel {
+      from { opacity: 0; transform: translateY(14px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    .reveal-anim { animation: reveal-panel 0.45s cubic-bezier(0.22,1,0.36,1) forwards; }
+
+    .layer {
+      position: absolute; left: 0; right: 0; bottom: 0;
+      transition: height 0.75s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.4s ease;
+      overflow: hidden;
+    }
+    .layer-surface {
+      position: absolute; top: 0; left: 0; right: 0; height: 1px;
+      background: rgba(255,255,255,0.5);
+    }
+
+    .foam-texture {
+      position: absolute; inset: 0;
+      background-image:
+        radial-gradient(circle at 20% 30%, rgba(255,255,255,0.9) 2px, transparent 2px),
+        radial-gradient(circle at 60% 70%, rgba(255,255,255,0.8) 1.5px, transparent 1.5px),
+        radial-gradient(circle at 80% 20%, rgba(255,255,255,0.85) 2px, transparent 2px),
+        radial-gradient(circle at 40% 80%, rgba(255,255,255,0.75) 1px, transparent 1px),
+        radial-gradient(circle at 90% 50%, rgba(255,255,255,0.9) 1.5px, transparent 1.5px),
+        radial-gradient(circle at 10% 60%, rgba(255,255,255,0.8) 2px, transparent 2px),
+        radial-gradient(circle at 50% 40%, rgba(255,255,255,0.7) 1px, transparent 1px);
+      background-size: 40px 40px, 30px 30px, 50px 50px, 25px 25px, 35px 35px, 28px 28px, 22px 22px;
+    }
+
+    @keyframes steam-rise {
+      0% { transform: translateY(0) scaleX(1); opacity: 0.55; }
+      50% { transform: translateY(-14px) scaleX(1.25); opacity: 0.25; }
+      100% { transform: translateY(-28px) scaleX(0.75); opacity: 0; }
+    }
+    .steam { animation: steam-rise 2.2s ease-in-out infinite; }
+    .steam:nth-child(2) { animation-delay: 0.45s; }
+    .steam:nth-child(3) { animation-delay: 0.9s; }
+
+    @keyframes bubble-up {
+      0% { transform: translateY(0); opacity: 0.55; }
+      100% { transform: translateY(-80px); opacity: 0; }
+    }
+    .bubble { position: absolute; width: 5px; height: 5px; border-radius: 50%; background: rgba(255,255,255,0.32); animation: bubble-up 2.4s ease-out infinite; }
+    .bubble:nth-child(2) { animation-delay: 0.8s; left: 55%!important; }
+    .bubble:nth-child(3) { animation-delay: 1.6s; left: 78%!important; }
+
+    @keyframes ripple-wave {
+      0%, 100% { transform: scaleX(1); opacity: 0.4; }
+      50% { transform: scaleX(1.04); opacity: 0.2; }
+    }
+    .water-surface { animation: ripple-wave 3s ease-in-out infinite; }
+
+    @keyframes modal-in {
+      from { opacity: 0; transform: scale(0.93) translateY(12px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .modal-enter { animation: modal-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+
+    @keyframes backdrop-in {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    .backdrop-enter { animation: backdrop-in 0.2s ease forwards; }
+
+    @keyframes slide-in-left {
+      from { opacity: 0; transform: translateX(-18px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    @keyframes slide-in-right {
+      from { opacity: 0; transform: translateX(18px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    @keyframes slide-in-up {
+      from { opacity: 0; transform: translateY(18px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .anim-left { animation: slide-in-left 0.5s ease forwards; }
+    .anim-right { animation: slide-in-right 0.5s 0.15s ease forwards; opacity: 0; }
+    .anim-up { animation: slide-in-up 0.5s 0.1s ease forwards; opacity: 0; }
+
+    @keyframes chip-pop {
+      from { opacity: 0; transform: scale(0); }
+      to { opacity: 1; transform: scale(1); }
+    }
+    .chip-pop { animation: chip-pop 0.3s cubic-bezier(0.34,1.56,0.64,1) forwards; }
+
+    @keyframes bar-fill {
+      from { width: 0; }
+    }
+    .bar-fill { animation: bar-fill 0.5s ease forwards; }
+
+    .ingredient-btn {
+      display: flex; align-items: center; gap: 12px; width: 100%;
+      padding: 12px 14px; border-radius: 16px; border: 1px solid rgba(61,31,0,0.08);
+      background: rgba(61,31,0,0.035); cursor: pointer; text-align: left;
+      transition: all 0.18s ease; position: relative; overflow: hidden;
+    }
+    .ingredient-btn:hover {
+      background: rgba(200,134,74,0.06); border-color: rgba(200,134,74,0.35);
+      transform: translateX(3px);
+    }
+    .ingredient-btn:active { transform: translateX(3px) scale(0.98); }
+    .ingredient-btn .icon-wrap {
+      width: 46px; height: 46px; border-radius: 12px; flex-shrink: 0;
+      background: rgba(250,246,240,0.9); border: 1px solid rgba(61,31,0,0.08);
+      display: flex; align-items: center; justify-content: center;
+      transition: border-color 0.18s;
+    }
+    .ingredient-btn:hover .icon-wrap { border-color: rgba(200,134,74,0.28); }
+    .ingredient-btn .plus-icon {
+      width: 22px; height: 22px; border-radius: 50%; background: rgba(200,134,74,0.1);
+      display: flex; align-items: center; justify-content: center;
+      opacity: 0; transition: opacity 0.18s; flex-shrink: 0; color: #C8864A;
+    }
+    .ingredient-btn:hover .plus-icon { opacity: 1; }
+
+    .option-card {
+      flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 6px; padding: 14px 10px; border-radius: 16px; border: 2px solid rgba(61,31,0,0.1);
+      background: rgba(250,246,240,0.7); cursor: pointer; transition: all 0.18s ease;
+      position: relative;
+    }
+    .option-card:hover { border-color: rgba(200,134,74,0.4); }
+    .option-card.selected { border-color: #C8864A; background: rgba(200,134,74,0.07); }
+    .option-card:active { transform: scale(0.97); }
+
+    .confirm-btn {
+      flex: 2; padding: 12px; border-radius: 16px; font-family: 'DM Sans', sans-serif;
+      font-size: 13px; font-weight: 500; cursor: pointer; transition: all 0.18s ease; border: none;
+    }
+    .confirm-btn.active { background: #3D1F00; color: #FAF6F0; box-shadow: 0 4px 16px rgba(61,31,0,0.2); }
+    .confirm-btn.active:hover { transform: scale(1.02); box-shadow: 0 6px 20px rgba(61,31,0,0.25); }
+    .confirm-btn.active:active { transform: scale(0.98); }
+    .confirm-btn.disabled { background: rgba(61,31,0,0.1); color: rgba(61,31,0,0.3); cursor: not-allowed; }
+
+    .cancel-btn {
+      flex: 1; padding: 12px; border-radius: 16px; font-family: 'DM Sans', sans-serif;
+      font-size: 13px; color: rgba(61,31,0,0.5); cursor: pointer; background: transparent;
+      border: 1px solid rgba(61,31,0,0.1); transition: all 0.18s ease;
+    }
+    .cancel-btn:hover { background: rgba(61,31,0,0.04); }
+
+    .toggle-pill {
+      position: relative; width: 80px; height: 32px; border-radius: 999px; cursor: pointer; border: none;
+      transition: background 0.35s ease; display: flex; align-items: center; padding: 0 3px;
+    }
+    .toggle-thumb {
+      width: 26px; height: 26px; border-radius: 50%; background: white;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.15); display: flex; align-items: center; justify-content: center;
+      font-size: 13px; transition: transform 0.3s cubic-bezier(0.34,1.56,0.64,1);
+    }
+
+    .reset-btn, .undo-btn {
+      display: flex; align-items: center; gap: 6px; padding: 7px 14px;
+      border-radius: 12px; border: 1px solid rgba(61,31,0,0.1); background: transparent;
+      font-family: 'DM Sans', sans-serif; font-size: 11px; color: rgba(61,31,0,0.55);
+      cursor: pointer; transition: all 0.18s ease;
+    }
+    .reset-btn:hover:not(:disabled), .undo-btn:hover:not(:disabled) { background: rgba(61,31,0,0.04); }
+    .reset-btn:disabled, .undo-btn:disabled { opacity: 0.28; cursor: not-allowed; }
+
+    .strength-bar { height: 6px; border-radius: 999px; overflow: hidden; background: rgba(61,31,0,0.07); flex: 1; }
+    .strength-fill { height: 100%; border-radius: 999px; transition: width 0.45s ease; }
+
+    .ratio-bar-outer { height: 16px; border-radius: 999px; overflow: hidden; display: flex; gap: 1px; }
+    .ratio-segment { height: 100%; transition: width 0.5s ease; min-width: 0; }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(61,31,0,0.15); border-radius: 99px; }
+
+    .ice-cube {
+      position: absolute; border-radius: 4px;
+      background: linear-gradient(135deg, rgba(220,240,255,0.88) 0%, rgba(180,220,255,0.62) 100%);
+      border: 1px solid rgba(200,230,255,0.9);
+      box-shadow: inset 1px 1px 4px rgba(255,255,255,0.8), 0 2px 8px rgba(100,160,220,0.2);
+      animation: slide-in-up 0.4s cubic-bezier(0.34,1.56,0.64,1) forwards;
+    }
+
+    .empty-hint { display: flex; flex-direction: column; align-items: center; justify-content: center; position: absolute; inset: 0; }
+    .empty-circle { width: 40px; height: 40px; border-radius: 50%; border: 2px dashed rgba(61,31,0,0.14); display: flex; align-items: center; justify-content: center; }
+
+    .grain-overlay {
+      position: fixed; inset: 0; pointer-events: none; opacity: 0.022; z-index: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+      background-size: 160px 160px;
+    }
+
+    .info-card { border-radius: 18px; padding: 16px; border: 1px solid rgba(61,31,0,0.07); background: rgba(61,31,0,0.033); margin-bottom: 12px; }
+    .section-label { font-family: 'DM Sans', sans-serif; font-size: 9px; font-weight: 500; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(61,31,0,0.38); margin-bottom: 10px; }
+
+    .fact-card { border-radius: 16px; padding: 14px; border: 1px solid rgba(200,134,74,0.2); background: rgba(200,134,74,0.05); }
+
+    @keyframes cocoa-dot {
+      from { opacity: 0; transform: translateY(-8px) scale(0); }
+      to { opacity: 0.75; transform: translateY(0) scale(1); }
+    }
+    .cocoa-dot { position: absolute; border-radius: 50%; background: rgba(55,22,0,0.72); animation: cocoa-dot 0.4s ease forwards; }
+  </style>
+</head>
+<body>
+
+<div id="root"></div>
+
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+<script type="text/babel">
+const { useState, useEffect, useRef, useMemo, useCallback } = React;
+
+/* ═══════════════════════════════════════════════════
+   CONSTANTS
+═══════════════════════════════════════════════════ */
+const CUP_CAPACITY = 350;
+
+const INGREDIENTS = {
+  espresso: {
+    type: 'espresso', label: 'Espresso', description: 'Concentrated coffee base', icon: '☕',
+    layerColor: 'linear-gradient(180deg,#2C0F00 0%,#1A0800 100%)', solidColor: '#1A0800',
+    glowColor: 'rgba(200,100,30,0.25)', borderColor: 'rgba(92,46,0,0.3)', textColor: '#fff',
+    options: [
+      { id:'esp1', label:'1 Shot', sublabel:'30ml · 1 oz', amount:30, unit:'ml', shots:1 },
+      { id:'esp2', label:'2 Shots', sublabel:'60ml · 2 oz', amount:60, unit:'ml', shots:2 },
+    ],
+  },
+  milk: {
+    type: 'milk', label: 'Milk', description: 'Steamed whole milk', icon: '🥛',
+    layerColor: 'linear-gradient(180deg,#FFF8EE 0%,#F5E6CE 100%)', solidColor: '#FFF0DC',
+    glowColor: 'rgba(255,240,200,0.45)', borderColor: 'rgba(232,213,176,0.5)', textColor: '#3D1F00',
+    options: [
+      { id:'milk0', label:'Splash', sublabel:'15ml · 0.5 oz', amount:15, unit:'ml' },
+      { id:'milk1', label:'Small', sublabel:'80ml · 2.7 oz', amount:80, unit:'ml' },
+      { id:'milk2', label:'Large', sublabel:'160ml · 5.4 oz', amount:160, unit:'ml' },
+    ],
+  },
+  microfoam: {
+    type: 'microfoam', label: 'Microfoam', description: 'Silky steamed milk foam', icon: '☁️',
+    layerColor: 'linear-gradient(180deg,#FFFFFF 0%,#F0EBE1 100%)', solidColor: '#F5F0E8',
+    glowColor: 'rgba(245,240,232,0.7)', borderColor: 'rgba(221,213,200,0.5)', textColor: '#3D1F00',
+    isFoam: true,
+    options: [
+      { id:'foam0', label:'Dollop', sublabel:'15ml · 0.5 oz', amount:15, unit:'ml' },
+      { id:'foam1', label:'Small', sublabel:'80ml · 2.7 oz', amount:80, unit:'ml' },
+      { id:'foam2', label:'Large', sublabel:'160ml · 5.4 oz', amount:160, unit:'ml' },
+    ],
+  },
+  water: {
+    type: 'water', label: 'Water', description: 'Hot filtered water', icon: '💧',
+    layerColor: 'linear-gradient(180deg,rgba(190,220,240,0.65) 0%,rgba(160,200,230,0.55) 100%)', solidColor: 'rgba(180,215,240,0.65)',
+    glowColor: 'rgba(180,215,240,0.4)', borderColor: 'rgba(176,216,240,0.5)', textColor: '#3D1F00',
+    options: [
+      { id:'water1', label:'Small', sublabel:'80ml · 2.7 oz', amount:80, unit:'ml' },
+      { id:'water2', label:'Large', sublabel:'160ml · 5.4 oz', amount:160, unit:'ml' },
+    ],
+  },
+  cocoa: {
+    type: 'cocoa', label: 'Cocoa Powder', description: 'Rich chocolate dusting', icon: '🍫',
+    layerColor: 'rgba(70,30,0,0.55)', solidColor: 'rgba(70,30,0,0.6)',
+    glowColor: 'rgba(80,35,0,0.18)', borderColor: 'rgba(92,46,0,0.3)', textColor: '#fff',
+    isDust: true,
+    options: [
+      { id:'cocoa1', label:'1 Spoon', sublabel:'~2g dusting', amount:5, unit:'g' },
+      { id:'cocoa2', label:'2 Spoons', sublabel:'~4g dusting', amount:10, unit:'g' },
+    ],
+  },
+};
+
+const ING_ORDER = ['espresso', 'water', 'milk', 'microfoam', 'cocoa'];
+
+/* ═══════════════════════════════════════════════════
+   COFFEE DETECTION
+═══════════════════════════════════════════════════ */
+function detectDrink(layers) {
+  const t = {};
+  layers.forEach(l => { t[l.type] = (t[l.type] || 0) + l.amount; });
+  const esp=t.espresso||0, milk=t.milk||0, foam=t.microfoam||0, water=t.water||0, cocoa=t.cocoa||0;
+
+  if (!layers.length) return { name:'Empty Cup', flavor:'Add ingredients to begin', strength:0, category:'none', description:'Select ingredients from the left panel to start building your drink.', color:'#C8864A' };
+  if (esp>0 && !milk && !water && !foam && !cocoa) {
+    if (esp<=30) return mk('Espresso','Intense and concentrated',95,'espresso','A pure 30ml shot of concentrated coffee — the foundation of all espresso drinks.','#1A0800');
+    return mk('Double Espresso','Bold and powerful',100,'espresso','Two shots of pure espresso for maximum intensity and depth of flavor.','#1A0800');
+  }
+  if (esp>0 && water>=60 && !milk && !foam) return mk('Americano','Bold and smooth',65,'black','Espresso diluted with hot water. Similar strength to drip coffee but with espresso\'s rich character.','#2C1A0A');
+  if (esp>=55 && milk>0 && milk<=55 && !foam) return mk('Macchiato','Bold with a creamy hint',88,'espresso','Espresso "marked" with a small splash of milk — barely softens the intensity.','#2A1000');
+  if (esp>=55 && foam>0 && foam<=55 && !milk) return mk('Macchiato','Bold with velvety top',88,'espresso','Espresso with a small dollop of microfoam — traditional Italian style.','#2A1000');
+  if (esp>=55 && milk>=100 && foam<milk) return mk('Flat White','Intense and velvety',78,'milk','Australian classic — ristretto shots with microfoam milk. Strong espresso-forward with silky texture.','#7A4020');
+  if (esp>0 && milk>=60 && foam>=60 && Math.abs(milk-foam)<=55) return mk('Cappuccino','Velvety and balanced',72,'milk','The classic Italian trinity: equal parts espresso, steamed milk, and silky microfoam.','#8B5230');
+  if (esp>0 && milk>=100 && foam<60 && !cocoa) return mk('Caffè Latte','Creamy and mild',42,'milk','Espresso with generous steamed milk. Smooth, creamy, and approachable — perfect for beginners.','#B07840');
+  if (esp>0 && cocoa>0 && milk>=60) return mk('Caffè Mocha','Chocolatey and indulgent',55,'mocha','Espresso with chocolate and steamed milk. Rich, decadent, and satisfying.','#4A1800');
+  if (esp>0 && cocoa>0 && !milk) return mk('Espresso Mocha','Dark chocolate intensity',85,'mocha','Bold espresso with cocoa powder — intense chocolate and coffee in every sip.','#2E0E00');
+  if (!esp && milk>0) return mk('Steamed Milk','Pure and creamy',0,'milk','No caffeine here — add an espresso shot to create a classic latte or cappuccino!','#DDD0B8');
+  const total = esp+milk+foam+water;
+  const str = Math.min(100, Math.round((esp / Math.max(total,1)) * 180));
+  return mk('Custom Blend','Your own creation',str,'custom','A unique blend — keep experimenting to discover a classic recipe!','#8B5230');
+}
+
+function mk(n,f,s,c,d,col) { return {name:n,flavor:f,strength:s,category:c,description:d,color:col}; }
+
+function getTotals(layers) {
+  const t = {}; layers.forEach(l => { t[l.type]=(t[l.type]||0)+l.amount; }); return t;
+}
+function getTotalVolume(layers) {
+  return layers.reduce((s,l) => s+(l.type!=='cocoa'?l.amount:0), 0);
+}
+
+/* ═══════════════════════════════════════════════════
+   LAYER BUILDER
+═══════════════════════════════════════════════════ */
+function buildDisplayLayers(layers) {
+  const liquid = layers.filter(l => l.type!=='microfoam' && l.type!=='cocoa');
+  const foam   = layers.filter(l => l.type==='microfoam');
+  const cocoa  = layers.filter(l => l.type==='cocoa');
+  const ordered = [...liquid, ...foam];
+  let cum = 0;
+  const result = ordered.map(layer => {
+    const h = (layer.amount / CUP_CAPACITY) * 100;
+    const b = (cum / CUP_CAPACITY) * 100;
+    cum += layer.amount;
+    return { ...layer, heightPct: h, bottomPct: b };
+  });
+  return { result, cocoa, totalPct: Math.min((cum/CUP_CAPACITY)*100, 95) };
+}
+
+/* ═══════════════════════════════════════════════════
+   ICONS (SVG inline)
+═══════════════════════════════════════════════════ */
+function EspressoIcon() {
+  return <svg viewBox="0 0 40 40" fill="none" width="32" height="32">
+    <rect x="8" y="12" width="24" height="14" rx="4" fill="#1A0800"/>
+    <ellipse cx="20" cy="12" rx="12" ry="3" fill="#2C1400"/>
+    <ellipse cx="20" cy="26" rx="12" ry="3" fill="#0D0400"/>
+    <rect x="32" y="16" width="5" height="5" rx="2.5" fill="#1A0800"/>
+    <ellipse cx="20" cy="15" rx="7" ry="1.8" fill="rgba(200,134,74,0.3)"/>
+  </svg>;
+}
+function MilkIcon() {
+  return <svg viewBox="0 0 40 40" fill="none" width="32" height="32">
+    <path d="M14 8h12l2 5H12l2-5z" fill="#E8D5B0"/>
+    <rect x="11" y="13" width="18" height="18" rx="3" fill="#FFF8EE" stroke="#E8D5B0" strokeWidth="1"/>
+    <ellipse cx="20" cy="17" rx="6" ry="1.8" fill="rgba(255,255,255,0.8)"/>
+  </svg>;
+}
+function FoamIcon() {
+  return <svg viewBox="0 0 40 40" fill="none" width="32" height="32">
+    <ellipse cx="20" cy="26" rx="13" ry="7" fill="#F0EBE1" stroke="#DDD5C8" strokeWidth="1"/>
+    <circle cx="14" cy="23" r="5" fill="white" opacity="0.9"/>
+    <circle cx="22" cy="21" r="6" fill="white" opacity="0.95"/>
+    <circle cx="28" cy="24" r="4" fill="white" opacity="0.9"/>
+    <circle cx="18" cy="27" r="4" fill="white" opacity="0.85"/>
+  </svg>;
+}
+function WaterIcon() {
+  return <svg viewBox="0 0 40 40" fill="none" width="32" height="32">
+    <path d="M20 8C20 8 12 18 12 25a8 8 0 0016 0C28 18 20 8 20 8z" fill="rgba(160,210,240,0.7)" stroke="rgba(100,170,210,0.8)" strokeWidth="1"/>
+    <path d="M16 25c0-3 4-10 4-10" stroke="rgba(255,255,255,0.55)" strokeWidth="1.5" strokeLinecap="round"/>
+  </svg>;
+}
+function CocoaIcon() {
+  return <svg viewBox="0 0 40 40" fill="none" width="32" height="32">
+    <ellipse cx="20" cy="22" rx="12" ry="6" fill="#6B3500"/>
+    <ellipse cx="20" cy="20" rx="12" ry="5" fill="#7A3D00"/>
+    <circle cx="14" cy="17" r="1.5" fill="rgba(80,35,0,0.8)"/>
+    <circle cx="20" cy="15" r="2" fill="rgba(80,35,0,0.8)"/>
+    <circle cx="26" cy="17" r="1.5" fill="rgba(80,35,0,0.8)"/>
+    <circle cx="17" cy="20" r="1" fill="rgba(80,35,0,0.7)"/>
+    <circle cx="23" cy="20" r="1" fill="rgba(80,35,0,0.7)"/>
+  </svg>;
+}
+const ICONS = { espresso:<EspressoIcon/>, milk:<MilkIcon/>, microfoam:<FoamIcon/>, water:<WaterIcon/>, cocoa:<CocoaIcon/> };
+
+/* ═══════════════════════════════════════════════════
+   STRENGTH METER
+═══════════════════════════════════════════════════ */
+function StrengthMeter({ strength }) {
+  const levels = [
+    {max:0,label:'None',color:'#D4C4B0'},
+    {max:25,label:'Very Mild',color:'#E8C88A'},
+    {max:50,label:'Mild',color:'#D4973A'},
+    {max:70,label:'Medium',color:'#B5722A'},
+    {max:85,label:'Strong',color:'#8B4510'},
+    {max:100,label:'Intense',color:'#3D1F00'},
+  ];
+  const level = levels.find(l => strength<=l.max) || levels[levels.length-1];
+  const pct = (strength/100)*5;
+  return (
+    <div>
+      <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:8}}>
+        <span className="section-label" style={{margin:0}}>Strength</span>
+        <span style={{fontFamily:'DM Sans',fontSize:11,fontWeight:500,color:level.color}}>{level.label}</span>
+      </div>
+      <div style={{display:'flex',gap:5,marginBottom:5}}>
+        {[0,1,2,3,4].map(i=>(
+          <div key={i} className="strength-bar">
+            <div className="strength-fill" style={{
+              width: i < Math.ceil(pct) ? '100%' : '0%',
+              background: level.color,
+              transitionDelay: `${i*0.06}s`,
+            }}/>
+          </div>
+        ))}
+      </div>
+      <div style={{display:'flex',justifyContent:'space-between'}}>
+        <span style={{fontFamily:'DM Sans',fontSize:9,color:'rgba(61,31,0,0.28)'}}>Mild</span>
+        <span style={{fontFamily:'DM Sans',fontSize:9,color:'rgba(61,31,0,0.28)'}}>Intense</span>
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════
+   RATIO BAR
+═══════════════════════════════════════════════════ */
+const RATIO_COLORS = {
+  espresso:{bg:'#1A0800',label:'Espresso'},
+  milk:{bg:'#F5E6CE',label:'Milk',border:'1px solid #E8D5B0'},
+  microfoam:{bg:'#F0EBE1',label:'Foam',border:'1px solid #DDD5C8'},
+  water:{bg:'rgba(160,210,240,0.75)',label:'Water'},
+  cocoa:{bg:'#5C2E00',label:'Cocoa'},
+};
+
+function RatioBar({ layers }) {
+  const totals = getTotals(layers);
+  const total = getTotalVolume(layers) + (totals.cocoa||0)*3;
+  if (!total) return null;
+  const segs = Object.entries(totals)
+    .filter(([,v])=>v>0)
+    .map(([type,amount])=>({type,amount,pct:((type==='cocoa'?amount*3:amount)/total)*100,...RATIO_COLORS[type]}));
+  return (
+    <div>
+      <p className="section-label">Composition</p>
+      <div className="ratio-bar-outer" style={{marginBottom:8}}>
+        {segs.map((s,i)=>(
+          <div key={s.type} className="ratio-segment" style={{width:`${s.pct}%`,background:s.bg,border:s.border||'none'}} title={`${s.label}: ${s.amount}${s.type==='cocoa'?'g':'ml'}`}/>
+        ))}
+      </div>
+      <div style={{display:'flex',flexWrap:'wrap',gap:'8px 14px'}}>
+        {segs.map(s=>(
+          <div key={s.type} style={{display:'flex',alignItems:'center',gap:5}}>
+            <div style={{width:8,height:8,borderRadius:'50%',background:s.bg,border:s.border||'none',flexShrink:0}}/>
+            <span style={{fontFamily:'DM Sans',fontSize:10,color:'rgba(61,31,0,0.5)'}}>{s.label} <span style={{color:'rgba(61,31,0,0.32)'}}>{s.amount}{s.type==='cocoa'?'g':'ml'}</span></span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════
+   INGREDIENT HISTORY
+═══════════════════════════════════════════════════ */
+function IngredientHistory({ layers }) {
+  if (!layers.length) return null;
+  return (
+    <div style={{textAlign:'center'}}>
+      <p style={{fontFamily:'DM Sans',fontSize:9,letterSpacing:'0.14em',textTransform:'uppercase',color:'rgba(61,31,0,0.32)',marginBottom:8}}>Added</p>
+      <div style={{display:'flex',flexWrap:'wrap',justifyContent:'center',gap:6}}>
+        {layers.map((layer,i)=>{
+          const ing = INGREDIENTS[layer.type];
+          return (
+            <div key={layer.id} className="chip-pop" style={{
+              display:'flex',alignItems:'center',gap:5,padding:'4px 9px',
+              borderRadius:999,background:ing?.glowColor||'rgba(200,134,74,0.1)',
+              border:`1px solid ${ing?.borderColor||'rgba(200,134,74,0.3)'}`,
+              fontFamily:'DM Sans',fontSize:10,color:'#3D1F00',
+              animationDelay:`${i*0.04}s`,opacity:0,
+            }}>
+              <span style={{fontSize:10}}>{ing?.icon}</span>
+              <span>{layer.amount}{layer.unit==='g'?'g':'ml'}</span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════
+   COFFEE CUP
+═══════════════════════════════════════════════════ */
+function CocoaDots({ amount }) {
+  const count = amount >= 10 ? 28 : 16;
+  const dots = useMemo(() => Array.from({length:count},(_,i)=>({
+    left: 8+Math.random()*84,
+    top: 8+Math.random()*65,
+    size: 1+Math.random()*2.2,
+    delay: i*0.03,
+  })), [count]);
+  return (
+    <div style={{position:'absolute',inset:0,pointerEvents:'none',overflow:'hidden'}}>
+      {dots.map((d,i)=>(
+        <div key={i} className="cocoa-dot" style={{
+          left:`${d.left}%`,top:`${d.top}%`,
+          width:d.size,height:d.size,
+          animationDelay:`${d.delay}s`,
+        }}/>
+      ))}
+    </div>
+  );
+}
+
+function GlassSVG() {
+  return (
+    <svg width="240" height="330" viewBox="0 0 240 330" fill="none"
+      style={{position:'absolute',inset:0,pointerEvents:'none',zIndex:10}}>
+      <defs>
+        <linearGradient id="gLeft" x1="0" x2="1" y1="0" y2="0">
+          <stop offset="0%" stopColor="white" stopOpacity="0.62"/>
+          <stop offset="100%" stopColor="white" stopOpacity="0.03"/>
+        </linearGradient>
+        <linearGradient id="gRight" x1="0" x2="1" y1="0" y2="0">
+          <stop offset="0%" stopColor="white" stopOpacity="0.02"/>
+          <stop offset="100%" stopColor="white" stopOpacity="0.38"/>
+        </linearGradient>
+        <linearGradient id="gRim" x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0%" stopColor="white" stopOpacity="0.95"/>
+          <stop offset="100%" stopColor="white" stopOpacity="0.30"/>
+        </linearGradient>
+        <linearGradient id="gBase" x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0%" stopColor="white" stopOpacity="0.5"/>
+          <stop offset="100%" stopColor="white" stopOpacity="0.12"/>
+        </linearGradient>
+        <linearGradient id="gBorder" x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0%" stopColor="rgba(200,185,165,1)" stopOpacity="0.55"/>
+          <stop offset="100%" stopColor="rgba(180,160,140,1)" stopOpacity="0.35"/>
+        </linearGradient>
+      </defs>
+
+      {/* ── Outer glass shape — visible warm-gray border ── */}
+      <path d="M10 12 L230 12 L202 318 L38 318 Z"
+        stroke="url(#gBorder)" strokeWidth="1.5" fill="none"/>
+      {/* Inside edge — white inner highlight on border */}
+      <path d="M10 12 L230 12 L202 318 L38 318 Z"
+        stroke="rgba(255,255,255,0.55)" strokeWidth="0.8" fill="none"/>
+
+      {/* ── Top rim — thick glassy band ── */}
+      <path d="M6 4 L234 4 L230 16 L10 16 Z" fill="url(#gRim)"/>
+      {/* Rim top highlight ellipse */}
+      <ellipse cx="120" cy="4" rx="118" ry="5" fill="rgba(255,255,255,0.55)"/>
+      {/* Rim bottom shadow */}
+      <line x1="12" y1="16" x2="228" y2="16" stroke="rgba(100,70,40,0.08)" strokeWidth="1.2"/>
+
+      {/* ── Left wall thickness — bright highlight strip ── */}
+      <path d="M10 16 L22 318 L10 318 Z" fill="url(#gLeft)"/>
+      {/* Thin inner gleam */}
+      <path d="M13 16 L25 318 L22 318 L16 16 Z" fill="rgba(255,255,255,0.22)"/>
+
+      {/* ── Right wall thickness ── */}
+      <path d="M230 16 L218 318 L230 318 Z" fill="url(#gRight)"/>
+      <path d="M227 16 L215 318 L218 318 L224 16 Z" fill="rgba(255,255,255,0.08)"/>
+
+      {/* ── Interior diagonal shine — center-left streak ── */}
+      <path d="M62 18 L55 100 L68 100 L75 18 Z" fill="rgba(255,255,255,0.16)"/>
+      {/* Tiny sparkle near top-left */}
+      <path d="M42 22 L39 55 L46 55 L49 22 Z" fill="rgba(255,255,255,0.12)"/>
+
+      {/* ── Bottom base ── */}
+      <path d="M38 318 L202 318 L207 328 L33 328 Z"
+        fill="url(#gBase)" stroke="rgba(200,180,155,0.45)" strokeWidth="0.8"/>
+      <ellipse cx="120" cy="328" rx="87" ry="4.5" fill="rgba(255,255,255,0.28)"/>
+    </svg>
+  );
+}
+
+function CoffeeCup({ layers, isHot, onReset, onUndo, isFinished, onFinish, isCustomTask }) {
+  const totalVol = getTotalVolume(layers);
+  const { result: dispLayers, cocoa, totalPct } = useMemo(()=>buildDisplayLayers(layers), [layers]);
+  const cocoaTotal = cocoa.reduce((s,c)=>s+c.amount, 0);
+  const isEmpty = !layers.length;
+
+  return (
+    <div style={{display:'flex',flexDirection:'column',alignItems:'center',gap:16}}>
+      <div style={{position:'relative',display:'flex',flexDirection:'column',alignItems:'center'}}>
+
+        {/* Steam */}
+        {isHot && totalVol>0 && (
+          <div style={{position:'absolute',top:-32,left:'50%',transform:'translateX(-50%)',display:'flex',gap:12,pointerEvents:'none'}}>
+            {[0,1,2].map(i=>(
+              <svg key={i} className="steam" width="9" height="32" viewBox="0 0 9 32" fill="none">
+                <path d="M4.5 30 C7 25,2 20,4.5 15 C7 10,2 5,4.5 2"
+                  stroke="rgba(200,175,155,0.45)" strokeWidth="1.6" strokeLinecap="round"/>
+              </svg>
+            ))}
+          </div>
+        )}
+
+        {/* ── Cup wrapper ── */}
+        <div className="cup-wrapper">
+
+          {/* Liquid clipping region */}
+          <div className="cup-liquid">
+            {/* Ambient background tint */}
+            <div style={{position:'absolute',inset:0,background:'rgba(248,244,238,0.09)'}}/>
+
+            {/* Liquid layers — bottom to top */}
+            {dispLayers.map(layer=>(
+              <div key={layer.id} className="layer" style={{
+                background: layer.color,
+                height: `${layer.heightPct}%`,
+                bottom: `${layer.bottomPct}%`,
+              }}>
+                {layer.type==='microfoam' && <div className="foam-texture"/>}
+                {layer.type==='water' && (
+                  <div className="water-surface" style={{
+                    position:'absolute',top:0,left:0,right:0,height:7,
+                    background:'rgba(255,255,255,0.24)',borderRadius:2
+                  }}/>
+                )}
+                <div className="layer-surface"/>
+              </div>
+            ))}
+
+            {/* Ice cubes (cold mode) */}
+            {!isHot && totalVol>0 && [
+              {l:'16%',t:'45%',w:24,h:24,r:14},
+              {l:'50%',t:'30%',w:20,h:20,r:-20},
+              {l:'68%',t:'54%',w:22,h:22,r:34},
+            ].map((c,i)=>(
+              <div key={i} className="ice-cube" style={{
+                left:c.l,top:c.t,width:c.w,height:c.h,
+                transform:`rotate(${c.r}deg)`,animationDelay:`${i*0.1}s`
+              }}/>
+            ))}
+
+            {/* Rising bubbles */}
+            {totalVol>0 && [{l:'22%'},{l:'51%'},{l:'75%'}].map((b,i)=>(
+              <div key={i} className="bubble" style={{left:b.l,bottom:8,animationDelay:`${i*0.8}s`}}/>
+            ))}
+
+            {/* Cocoa dust overlay */}
+            {cocoaTotal>0 && (
+              <div style={{
+                position:'absolute',left:0,right:0,
+                top:`${100-totalPct}%`,height:`${totalPct}%`,pointerEvents:'none'
+              }}>
+                <CocoaDots key={cocoaTotal} amount={cocoaTotal}/>
+              </div>
+            )}
+
+            {/* Empty-cup hint */}
+            {isEmpty && (
+              <div className="empty-hint">
+                <div className="empty-circle">
+                  <svg viewBox="0 0 20 20" fill="none" width="18" height="18">
+                    <path d="M10 4v12M4 10h12" stroke="rgba(61,31,0,0.20)"
+                      strokeWidth="1.5" strokeLinecap="round"/>
+                  </svg>
+                </div>
+                <p style={{fontFamily:'DM Sans',fontSize:10,color:'rgba(61,31,0,0.20)',marginTop:7}}>
+                  Pour something in
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* SVG glass overlay — sits above liquid, below nothing */}
+          <GlassSVG/>
+        </div>
+      </div>
+
+      {/* Volume label */}
+      {totalVol>0 && (
+        <p style={{fontFamily:'DM Sans',fontSize:11,color:'rgba(61,31,0,0.36)'}}>
+          {totalVol} ml &nbsp;·&nbsp; {Math.round(totalVol/29.574*10)/10} oz
+        </p>
+      )}
+
+      {/* Controls */}
+      <div style={{display:'flex',gap:8}}>
+        <button className="undo-btn" onClick={onUndo} disabled={!layers.length}>
+          <svg viewBox="0 0 14 14" fill="none" width="12" height="12">
+            <path d="M2 7a5 5 0 105-5H4M2 5V2m0 3h3"
+              stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
+          </svg>
+          Undo
+        </button>
+        {isCustomTask ? (
+          <button className="reset-btn" onClick={onReset} disabled={!layers.length}>
+            <svg viewBox="0 0 14 14" fill="none" width="12" height="12">
+              <path d="M2 7a5 5 0 1010 0M12 5v2.5H9.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
+            </svg>
+            Reset
+          </button>
+        ) : isFinished ? (
+          <button className="try-again-btn" onClick={onReset}>
+            ↺ Try Again
+          </button>
+        ) : (
+          <button className="finish-btn" onClick={onFinish} disabled={!layers.length}
+            style={{padding:'7px 16px',fontSize:12,borderRadius:12,gap:6}}>
+            Finish &amp; Reveal →
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════
+   INGREDIENT PANEL
+═══════════════════════════════════════════════════ */
+function IngredientPanel({ onSelect }) {
+  return (
+    <aside className="anim-left" style={{display:'flex',flexDirection:'column',gap:10}}>
+      <p style={{fontFamily:'DM Sans',fontSize:9,letterSpacing:'0.15em',textTransform:'uppercase',color:'rgba(61,31,0,0.4)',marginBottom:4}}>Ingredients</p>
+      {ING_ORDER.map((key,i)=>{
+        const ing = INGREDIENTS[key];
+        return (
+          <button key={key} className="ingredient-btn" onClick={()=>onSelect(key)}
+            style={{animationDelay:`${i*0.07}s`}}>
+            <div className="icon-wrap">{ICONS[key]}</div>
+            <div style={{flex:1,minWidth:0}}>
+              <p style={{fontFamily:'DM Sans',fontSize:13,fontWeight:500,color:'rgba(61,31,0,0.88)',marginBottom:2}}>{ing.label}</p>
+              <p style={{fontFamily:'DM Sans',fontSize:11,color:'rgba(61,31,0,0.42)'}}>{ing.description}</p>
+            </div>
+            <div className="plus-icon">
+              <svg viewBox="0 0 14 14" fill="none" width="13" height="13">
+                <path d="M7 2v10M2 7h10" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"/>
+              </svg>
+            </div>
+          </button>
+        );
+      })}
+
+      <div style={{marginTop:12,padding:'14px 16px',borderRadius:16,background:'rgba(61,31,0,0.04)',border:'1px solid rgba(61,31,0,0.07)'}}>
+        <p style={{fontFamily:'Cormorant Garamond',fontStyle:'italic',fontSize:13,color:'rgba(61,31,0,0.45)',lineHeight:1.5,marginBottom:4}}>
+          "Coffee is a language in itself."
+        </p>
+        <p style={{fontFamily:'DM Sans',fontSize:9,color:'rgba(61,31,0,0.3)'}}>— Jackie Chan</p>
+      </div>
+    </aside>
+  );
+}
+
+/* ═══════════════════════════════════════════════════
+   INGREDIENT MODAL
+═══════════════════════════════════════════════════ */
+function IngredientModal({ ingredient, onConfirm, onClose }) {
+  const [selected, setSelected] = useState(null);
+  if (!ingredient) return null;
+
+  return (
+    <div className="backdrop-enter" style={{
+      position:'fixed',inset:0,zIndex:50,display:'flex',alignItems:'center',justifyContent:'center',padding:16,
+      background:'rgba(61,31,0,0.2)',backdropFilter:'blur(6px)',
+    }} onClick={e=>e.target===e.currentTarget&&onClose()}>
+      <div className="glass modal-enter" style={{
+        width:'100%',maxWidth:360,borderRadius:24,overflow:'hidden',
+        boxShadow:'0 25px 60px rgba(61,31,0,0.16),0 8px 20px rgba(61,31,0,0.09)',
+      }}>
+        <div style={{height:3,background:`linear-gradient(90deg,${ingredient.solidColor},${ingredient.glowColor})`}}/>
+        <div style={{padding:24}}>
+
+          {/* Header */}
+          <div style={{display:'flex',alignItems:'flex-start',justifyContent:'space-between',marginBottom:20}}>
+            <div style={{display:'flex',alignItems:'center',gap:12}}>
+              <div style={{width:48,height:48,borderRadius:16,display:'flex',alignItems:'center',justifyContent:'center',fontSize:24,background:ingredient.glowColor,border:`1px solid ${ingredient.borderColor}`}}>
+                {ingredient.icon}
+              </div>
+              <div>
+                <h3 style={{fontFamily:'Cormorant Garamond',fontSize:22,fontWeight:400,color:'#3D1F00',margin:0,marginBottom:2}}>{ingredient.label}</h3>
+                <p style={{fontFamily:'DM Sans',fontSize:11,color:'rgba(61,31,0,0.45)',margin:0}}>{ingredient.description}</p>
+              </div>
+            </div>
+            <button onClick={onClose} style={{width:30,height:30,borderRadius:'50%',background:'rgba(61,31,0,0.07)',border:'none',cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',transition:'background 0.15s'}}
+              onMouseEnter={e=>e.currentTarget.style.background='rgba(61,31,0,0.12)'}
+              onMouseLeave={e=>e.currentTarget.style.background='rgba(61,31,0,0.07)'}>
+              <svg viewBox="0 0 14 14" fill="none" width="12" height="12">
+                <path d="M3 3l8 8M11 3l-8 8" stroke="#3D1F00" strokeWidth="1.5" strokeLinecap="round"/>
+              </svg>
+            </button>
+          </div>
+
+          <p style={{fontFamily:'DM Sans',fontSize:9,fontWeight:500,letterSpacing:'0.13em',textTransform:'uppercase',color:'rgba(61,31,0,0.38)',marginBottom:12}}>Choose amount</p>
+
+          {/* Options */}
+          <div style={{display:'flex',gap:10,marginBottom:20}}>
+            {ingredient.options.map(opt=>(
+              <div key={opt.id} className={`option-card${selected?.id===opt.id?' selected':''}`} onClick={()=>setSelected(opt)}>
+                {selected?.id===opt.id && (
+                  <div style={{position:'absolute',top:8,right:8,width:16,height:16,borderRadius:'50%',background:'#C8864A',display:'flex',alignItems:'center',justifyContent:'center'}}>
+                    <svg viewBox="0 0 10 10" fill="none" width="10" height="10">
+                      <path d="M2 5l2 2 4-4" stroke="white" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
+                    </svg>
+                  </div>
+                )}
+                <div style={{display:'flex',gap:4,marginBottom:6,alignItems:'flex-end'}}>
+                  {opt.shots
+                    ? Array.from({length:opt.shots}).map((_,i)=>(
+                        <div key={i} style={{width:22,height:32,borderRadius:4,background:'rgba(61,31,0,0.12)',display:'flex',alignItems:'flex-end',justifyContent:'center',paddingBottom:3}}>
+                          <div style={{width:16,height:12,borderRadius:3,background:'rgba(61,31,0,0.35)'}}/>
+                        </div>
+                      ))
+                    : <div style={{width:32,borderRadius:6,background:'rgba(200,134,74,0.12)',height:opt.amount>=120?38:26,display:'flex',alignItems:'flex-end',justifyContent:'center',overflow:'hidden'}}>
+                        <div style={{width:'100%',height:opt.amount>=120?30:19,background:ingredient.solidColor,opacity:0.42,borderRadius:4}}/>
+                      </div>
+                  }
+                </div>
+                <span style={{fontFamily:'DM Sans',fontSize:12,fontWeight:600,color:'#3D1F00',textAlign:'center',lineHeight:1.3}}>
+                  {opt.sublabel.split('·')[0].trim()}
+                </span>
+                <span style={{fontFamily:'DM Sans',fontSize:10,color:'rgba(61,31,0,0.40)',textAlign:'center'}}>
+                  {opt.sublabel.split('·')[1]?.trim()}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          {/* Actions */}
+          <div style={{display:'flex',gap:10}}>
+            <button className="cancel-btn" onClick={onClose}>Cancel</button>
+            <button className={`confirm-btn ${selected?'active':'disabled'}`}
+              onClick={()=>selected&&onConfirm(ingredient,selected)} disabled={!selected}>
+              {selected ? 'Add' : 'Select an amount'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════
+   DRINK INFO PANEL
+═══════════════════════════════════════════════════ */
+const RECIPES = {
+  'Espresso':['Pull 1 espresso shot (30ml)'],
+  'Double Espresso':['Pull 2 espresso shots (60ml)'],
+  'Americano':['Pull espresso shot','Add hot water (160ml)'],
+  'Caffè Latte':['Pull espresso shot','Steam 160ml milk','Pour milk over espresso','Add thin foam layer'],
+  'Cappuccino':['Pull espresso shot','Steam 80ml milk','Add 80ml microfoam on top'],
+  'Flat White':['Pull 2 espresso shots','Steam 160ml silk microfoam','Pour over shots'],
+  'Macchiato':['Pull 2 espresso shots','Mark with small foam dollop'],
+  'Caffè Mocha':['Pull espresso shot','Dust cocoa powder','Steam & pour milk'],
+  'Espresso Mocha':['Pull espresso shot','Dust cocoa powder generously'],
+  'Steamed Milk':['Steam milk to 65°C','Add microfoam on top','(Add espresso for latte!)'],
+};
+
+const FACTS = {
+  'Espresso':'Espresso means "pressed out" in Italian. It was invented in Milan in the early 1900s.',
+  'Double Espresso':'A double shot (doppio) is now the café standard worldwide, replacing the single shot.',
+  'Americano':'Legend says American WWII soldiers diluted espresso to mimic drip coffee back home.',
+  'Caffè Latte':'In Italy, ordering a "latte" gets you a glass of milk — always say "caffè latte"!',
+  'Cappuccino':'Named after the Capuchin friars, whose brown robes match the drink\'s color.',
+  'Flat White':'Originated in Australia/NZ in the 1980s — a smaller, stronger, silkier latte.',
+  'Macchiato':'"Macchiato" means "stained" in Italian — the espresso is stained by milk.',
+  'Caffè Mocha':'Named after the port city of Mocha in Yemen, a historic coffee trading hub.',
+  'Espresso Mocha':'Raw cocoa and espresso share flavor compounds — they\'re a natural pairing.',
+  'Steamed Milk':'Properly steamed milk reaches 65°C — any hotter destroys natural sweetness.',
+  'Custom Blend':'The best coffee discoveries come from experimentation. You might be onto something!',
+};
+
+const CAT_LABELS = {
+  espresso:{label:'Espresso',bg:'rgba(61,31,0,0.08)',color:'rgba(61,31,0,0.65)'},
+  black:{label:'Black Coffee',bg:'rgba(61,31,0,0.08)',color:'rgba(61,31,0,0.65)'},
+  milk:{label:'Milk Coffee',bg:'rgba(200,134,74,0.1)',color:'#C8864A'},
+  mocha:{label:'Mocha',bg:'rgba(61,31,0,0.08)',color:'rgba(61,31,0,0.65)'},
+  none:{label:'Empty',bg:'rgba(61,31,0,0.05)',color:'rgba(61,31,0,0.32)'},
+  custom:{label:'Custom',bg:'rgba(212,151,58,0.1)',color:'#D4973A'},
+};
+
+function DrinkInfoPanel({ drinkInfo, layers, isFinished, task, taskResult }) {
+  const recipe = RECIPES[drinkInfo.name];
+  const fact = FACTS[drinkInfo.name] || 'Coffee is grown in over 70 countries in the "Bean Belt" between the Tropics.';
+  const cat = CAT_LABELS[drinkInfo.category] || CAT_LABELS.custom;
+  const [hintOpen, setHintOpen] = useState(false);
+
+  if (!isFinished) {
+    return (
+      <aside className="anim-right" style={{display:'flex',flexDirection:'column',gap:0}}>
+        <div className="info-card" style={{display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',minHeight:200,textAlign:'center',gap:14}}>
+          <div style={{width:52,height:52,borderRadius:'50%',background:'rgba(61,31,0,0.06)',border:'2px dashed rgba(61,31,0,0.15)',display:'flex',alignItems:'center',justifyContent:'center',fontSize:22}}>
+            ?
+          </div>
+          <div>
+            <p style={{fontFamily:'Cormorant Garamond',fontSize:20,fontWeight:400,color:'rgba(61,31,0,0.45)',margin:0,marginBottom:6}}>Results hidden</p>
+            <p style={{fontFamily:'DM Sans',fontSize:11,color:'rgba(61,31,0,0.35)',lineHeight:1.6,margin:0,maxWidth:200}}>
+              {layers.length === 0
+                ? 'Add ingredients to your cup, then press Finish to reveal your drink.'
+                : 'Press Finish & Reveal below the cup to see your drink.'}
+            </p>
+          </div>
+        </div>
+
+        {layers.length > 0 && (
+          <div className="info-card" style={{opacity:0.38,pointerEvents:'none',filter:'blur(3px)',userSelect:'none',overflow:'hidden'}}>
+            <StrengthMeter strength={drinkInfo.strength}/>
+          </div>
+        )}
+      </aside>
+    );
+  }
+
+  return (
+    <aside className="anim-right reveal-anim" style={{display:'flex',flexDirection:'column',gap:0}}>
+
+      {/* Task feedback banner */}
+      {task && taskResult && (
+        <div style={{
+          borderRadius:14,padding:'12px 14px',marginBottom:12,
+          background: taskResult.correct ? 'rgba(52,168,83,0.09)' : 'rgba(220,53,69,0.07)',
+          border: `1px solid ${taskResult.correct ? 'rgba(52,168,83,0.28)' : 'rgba(220,53,69,0.22)'}`,
+          display:'flex',alignItems:'flex-start',gap:10,
+        }}>
+          <span style={{fontSize:20,flexShrink:0,lineHeight:1.2}}>{taskResult.correct ? '✅' : '❌'}</span>
+          <div>
+            <p style={{fontFamily:'DM Sans',fontSize:12,fontWeight:600,margin:0,marginBottom:3,
+              color: taskResult.correct ? '#276B35' : '#B91C1C'}}>
+              {taskResult.correct ? 'Correct! Well done!' : 'Not quite right'}
+            </p>
+            <p style={{fontFamily:'DM Sans',fontSize:11,color:'rgba(61,31,0,0.55)',margin:0,lineHeight:1.5}}>
+              {taskResult.msg}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Collapsible answer hint — shown after a wrong attempt */}
+      {task && taskResult && !taskResult.correct && task.answer && (
+        <div style={{
+          borderRadius:14, marginBottom:12, overflow:'hidden',
+          border:'1px solid rgba(200,134,74,0.28)',
+          background:'rgba(200,134,74,0.04)',
+        }}>
+          {/* Toggle header */}
+          <button
+            onClick={()=>setHintOpen(h=>!h)}
+            style={{
+              width:'100%', display:'flex', alignItems:'center', justifyContent:'space-between',
+              padding:'11px 14px', background:'transparent', border:'none', cursor:'pointer',
+              gap:8,
+            }}
+          >
+            <div style={{display:'flex',alignItems:'center',gap:7}}>
+              <span style={{fontSize:14}}>💡</span>
+              <span style={{fontFamily:'DM Sans',fontSize:11,fontWeight:600,color:'#8B5230'}}>
+                See the correct recipe
+              </span>
+            </div>
+            <svg viewBox="0 0 12 12" fill="none" width="12" height="12"
+              style={{flexShrink:0,transition:'transform 0.25s ease',transform:hintOpen?'rotate(180deg)':'rotate(0deg)'}}>
+              <path d="M2 4l4 4 4-4" stroke="#8B5230" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/>
+            </svg>
+          </button>
+
+          {/* Expanded content */}
+          {hintOpen && (
+            <div style={{padding:'0 14px 14px',borderTop:'1px solid rgba(200,134,74,0.18)'}}>
+              {/* Mode */}
+              <div style={{display:'flex',alignItems:'center',gap:7,marginTop:12,marginBottom:10}}>
+                <span style={{fontFamily:'DM Sans',fontSize:9,fontWeight:600,letterSpacing:'0.12em',textTransform:'uppercase',color:'rgba(61,31,0,0.38)'}}>Mode</span>
+                <span style={{fontFamily:'DM Sans',fontSize:12,fontWeight:500,color:'#3D1F00'}}>{task.answer.mode}</span>
+              </div>
+              {/* Ingredients list */}
+              <p style={{fontFamily:'DM Sans',fontSize:9,fontWeight:600,letterSpacing:'0.12em',textTransform:'uppercase',color:'rgba(61,31,0,0.38)',marginBottom:7}}>Ingredients</p>
+              <div style={{display:'flex',flexDirection:'column',gap:5,marginBottom:12}}>
+                {task.answer.ingredients.map((ing,i)=>(
+                  <div key={i} style={{display:'flex',alignItems:'center',justifyContent:'space-between',
+                    padding:'7px 10px',borderRadius:9,background:'rgba(200,134,74,0.07)'}}>
+                    <span style={{fontFamily:'DM Sans',fontSize:11,fontWeight:500,color:'rgba(61,31,0,0.75)'}}>{ing.label}</span>
+                    <span style={{fontFamily:'DM Sans',fontSize:11,color:'rgba(61,31,0,0.5)'}}>{ing.amount}</span>
+                  </div>
+                ))}
+              </div>
+              {/* Tip */}
+              <div style={{padding:'8px 10px',borderRadius:9,background:'rgba(200,134,74,0.1)',borderLeft:'3px solid rgba(200,134,74,0.5)'}}>
+                <p style={{fontFamily:'DM Sans',fontSize:10,fontStyle:'italic',color:'rgba(61,31,0,0.55)',margin:0,lineHeight:1.55}}>
+                  {task.answer.tip}
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Drink name card */}
+      <div className="info-card">
+        <div style={{display:'flex',alignItems:'flex-start',justifyContent:'space-between',gap:8,marginBottom:6}}>
+          <h2 style={{fontFamily:'Cormorant Garamond',fontSize:26,fontWeight:400,color:'#3D1F00',margin:0,lineHeight:1.1}}>{drinkInfo.name}</h2>
+          <span style={{display:'inline-flex',alignItems:'center',padding:'3px 10px',borderRadius:999,fontSize:9,fontFamily:'DM Sans',fontWeight:500,letterSpacing:'0.1em',textTransform:'uppercase',flexShrink:0,background:cat.bg,color:cat.color}}>
+            {cat.label}
+          </span>
+        </div>
+        <p style={{fontFamily:'Cormorant Garamond',fontStyle:'italic',fontSize:14,color:'rgba(61,31,0,0.55)',marginBottom:8}}>"{drinkInfo.flavor}"</p>
+        <p style={{fontFamily:'DM Sans',fontSize:11,color:'rgba(61,31,0,0.48)',lineHeight:1.55}}>{drinkInfo.description}</p>
+      </div>
+
+      {/* Strength */}
+      <div className="info-card"><StrengthMeter strength={drinkInfo.strength}/></div>
+
+      {/* Ratio */}
+      {layers.length>0 && <div className="info-card"><RatioBar layers={layers}/></div>}
+
+      {/* Recipe */}
+      {recipe && layers.length>0 && (
+        <div className="info-card">
+          <p className="section-label">How it's made</p>
+          <ol style={{margin:0,padding:0,listStyle:'none',display:'flex',flexDirection:'column',gap:7}}>
+            {recipe.map((step,i)=>(
+              <li key={i} style={{display:'flex',alignItems:'flex-start',gap:8}}>
+                <span style={{flexShrink:0,width:16,height:16,borderRadius:'50%',background:'rgba(200,134,74,0.14)',display:'flex',alignItems:'center',justifyContent:'center',fontSize:9,fontFamily:'DM Sans',fontWeight:600,color:'#C8864A',marginTop:1}}>
+                  {i+1}
+                </span>
+                <span style={{fontFamily:'DM Sans',fontSize:11,color:'rgba(61,31,0,0.55)',lineHeight:1.5}}>{step}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+
+      {/* Fact */}
+      {layers.length>0 && (
+        <div className="fact-card">
+          <p style={{fontFamily:'DM Sans',fontSize:9,fontWeight:500,letterSpacing:'0.13em',textTransform:'uppercase',color:'rgba(200,134,74,0.7)',marginBottom:6}}>Did you know?</p>
+          <p style={{fontFamily:'DM Sans',fontSize:11,color:'rgba(61,31,0,0.5)',lineHeight:1.6,margin:0}}>{fact}</p>
+        </div>
+      )}
+    </aside>
+  );
+}
+
+/* ═══════════════════════════════════════════════════
+   PRE-SURVEY
+═══════════════════════════════════════════════════ */
+const SURVEY_QUESTIONS = [
+  {
+    id:'P1', label:'P1  Pre-test',
+    question:'How often do you drink coffee or espresso-based drinks?',
+    options:[
+      {id:'A', text:'Daily or almost daily'},
+      {id:'B', text:'A few times a week'},
+      {id:'C', text:'Occasionally (once a week or less)'},
+      {id:'D', text:'Rarely or never'},
+    ],
+  },
+  {
+    id:'P2', label:'P2  Pre-test',
+    question:'Which of the following best describes what you already know about coffee drinks?',
+    options:[
+      {id:'A', text:'I can name several drinks but don\'t know what\'s in them'},
+      {id:'B', text:'I know the names and have a rough idea of the ingredients'},
+      {id:'C', text:'I know the exact ingredient ratios for most drinks'},
+      {id:'D', text:'I mostly just order by taste without knowing the drink names'},
+    ],
+  },
+  {
+    id:'P3', label:'P3  Pre-test',
+    question:'Are you usually order the same drinks or love to explore different taste?',
+    options:[
+      {id:'A', text:'I order the exact same drink all the time'},
+      {id:'B', text:'Sometimes I want to try new seasonal drinks'},
+      {id:'C', text:'I change drinks regarding to mood and climate'},
+      {id:'D', text:'Depend on which coffee shop'},
+    ],
+  },
+];
+
+function SurveyScreen({ onSubmit }) {
+  const [answers, setAnswers] = useState({});
+  const allAnswered = SURVEY_QUESTIONS.every(q => answers[q.id]);
+
+  return (
+    <div style={{minHeight:'100vh',background:'#FAF6F0',position:'relative'}}>
+      <div className="grain-overlay"/>
+      <div style={{maxWidth:680,margin:'0 auto',padding:'52px 28px 64px'}}>
+
+        {/* Header */}
+        <div style={{textAlign:'center',marginBottom:44}}>
+          <p style={{fontFamily:'DM Sans',fontSize:10,fontWeight:500,letterSpacing:'0.18em',textTransform:'uppercase',color:'rgba(61,31,0,0.38)',marginBottom:10}}>
+            Pre-test Survey
+          </p>
+          <h1 style={{fontFamily:'Cormorant Garamond',fontSize:38,fontWeight:400,color:'#3D1F00',margin:0,marginBottom:10,lineHeight:1.15}}>
+            Before We Begin
+          </h1>
+          <p style={{fontFamily:'DM Sans',fontSize:13,color:'rgba(61,31,0,0.48)',margin:0,lineHeight:1.6}}>
+            Answer 3 quick questions to help us understand your coffee background.
+          </p>
+        </div>
+
+        {/* Questions */}
+        {SURVEY_QUESTIONS.map((q, qi) => (
+          <div key={q.id} style={{marginBottom:36,padding:'24px 28px',borderRadius:20,background:'rgba(61,31,0,0.03)',border:'1px solid rgba(61,31,0,0.07)'}}>
+            <p style={{fontFamily:'DM Sans',fontSize:9,fontWeight:600,letterSpacing:'0.16em',textTransform:'uppercase',color:'rgba(139,82,48,0.7)',marginBottom:8}}>
+              {q.label}
+            </p>
+            <h3 style={{fontFamily:'DM Sans',fontSize:15,fontWeight:500,color:'#3D1F00',margin:0,marginBottom:16,lineHeight:1.5}}>
+              {q.question}
+            </h3>
+            <div style={{display:'flex',flexDirection:'column',gap:8}}>
+              {q.options.map(opt => {
+                const selected = answers[q.id] === opt.id;
+                return (
+                  <button key={opt.id} onClick={()=>setAnswers(prev=>({...prev,[q.id]:opt.id}))}
+                    style={{
+                      display:'flex',alignItems:'center',gap:12,width:'100%',
+                      padding:'11px 16px',borderRadius:13,cursor:'pointer',textAlign:'left',
+                      background: selected ? 'rgba(139,82,48,0.09)' : 'rgba(250,246,240,0.8)',
+                      border: selected ? '2px solid #8B5230' : '2px solid rgba(61,31,0,0.08)',
+                      transition:'all 0.15s ease',
+                    }}
+                    onMouseEnter={e=>{if(!selected){e.currentTarget.style.borderColor='rgba(139,82,48,0.3)';e.currentTarget.style.background='rgba(139,82,48,0.04)';}}}
+                    onMouseLeave={e=>{if(!selected){e.currentTarget.style.borderColor='rgba(61,31,0,0.08)';e.currentTarget.style.background='rgba(250,246,240,0.8)';}}}
+                  >
+                    <span style={{
+                      flexShrink:0,width:28,height:28,borderRadius:8,
+                      display:'flex',alignItems:'center',justifyContent:'center',
+                      fontFamily:'DM Sans',fontSize:12,fontWeight:600,
+                      background: selected ? '#8B5230' : 'rgba(61,31,0,0.07)',
+                      color: selected ? '#FAF6F0' : 'rgba(61,31,0,0.5)',
+                      transition:'all 0.15s',
+                    }}>
+                      {opt.id}
+                    </span>
+                    <span style={{fontFamily:'DM Sans',fontSize:13,color: selected ? '#3D1F00' : 'rgba(61,31,0,0.65)',fontWeight: selected ? 500 : 400,lineHeight:1.4}}>
+                      {opt.text}
+                    </span>
+                    {selected && (
+                      <span style={{marginLeft:'auto',flexShrink:0}}>
+                        <svg viewBox="0 0 14 14" fill="none" width="14" height="14">
+                          <circle cx="7" cy="7" r="6.5" fill="#8B5230"/>
+                          <path d="M4 7l2 2 4-4" stroke="white" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
+                        </svg>
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+
+        {/* Submit */}
+        <div style={{display:'flex',flexDirection:'column',alignItems:'center',gap:10,marginTop:8}}>
+          <button className="start-btn" onClick={()=>onSubmit(answers)}
+            style={{opacity: allAnswered ? 1 : 0.38, cursor: allAnswered ? 'pointer' : 'not-allowed',
+              pointerEvents: allAnswered ? 'auto' : 'none'}}>
+            Submit &amp; Continue →
+          </button>
+          {!allAnswered && (
+            <p style={{fontFamily:'DM Sans',fontSize:11,color:'rgba(61,31,0,0.38)',margin:0}}>
+              Please answer all questions to continue
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════
+   POST SURVEY
+═══════════════════════════════════════════════════ */
+const POST_SURVEY_QUESTIONS = [
+  {
+    id: 'Q1',
+    label: 'Q1  Post-test',
+    question: 'If you want a coffee drink that tastes very creamy and mild. Based on ingredient ratios, which of the following changes would best achieve that result?',
+    correct: 'C',
+    options: [
+      { id:'A', text:'Increase the espresso and reduce the milk' },
+      { id:'B', text:'Add a thick foam layer on top' },
+      { id:'C', text:'Use more steamed milk relative to espresso' },
+      { id:'D', text:'Replace steamed milk with water' },
+    ],
+    explanations: {
+      A: 'More espresso and less milk makes the drink stronger and more bitter — the opposite of creamy and mild.',
+      B: 'Foam changes texture but doesn\'t significantly affect creaminess or the espresso-to-milk ratio.',
+      C: 'More steamed milk relative to espresso dilutes the bitter notes and adds smooth, creamy sweetness — exactly like a Caffè Latte.',
+      D: 'Water removes the creaminess entirely, producing a thinner, more bitter drink like an Americano.',
+    },
+  },
+  {
+    id: 'Q2',
+    label: 'Q2  Post-test',
+    question: 'A cappuccino and a latte both contain espresso and milk. What ingredient difference most directly makes a cappuccino feel "lighter" in texture than a latte?',
+    correct: 'B',
+    options: [
+      { id:'A', text:'The cappuccino uses more espresso shots' },
+      { id:'B', text:'The cappuccino has a larger proportion of milk foam' },
+      { id:'C', text:'The latte contains added chocolate' },
+      { id:'D', text:'The cappuccino uses a smaller cup' },
+    ],
+    explanations: {
+      A: 'Shot count affects strength, not texture — a double-shot cappuccino still feels lighter than a latte.',
+      B: 'Foam is less dense than steamed milk. A cappuccino\'s higher foam-to-milk ratio gives it that characteristic airy, "lighter" mouthfeel.',
+      C: 'A classic latte contains no chocolate — that\'s a mocha. This is a distractor.',
+      D: 'Cup size affects volume, not the texture of the drink itself.',
+    },
+  },
+  {
+    id: 'Q3',
+    label: 'Q3  Post-test',
+    question: 'A friend describes their drink as: "It has espresso, chocolate sauce, steamed milk, and sometimes whipped cream." Which drink are they describing?',
+    correct: 'C',
+    options: [
+      { id:'A', text:'Latte' },
+      { id:'B', text:'Cappuccino' },
+      { id:'C', text:'Mocha' },
+      { id:'D', text:'Macchiato' },
+    ],
+    explanations: {
+      A: 'A latte is espresso and steamed milk — no chocolate sauce.',
+      B: 'A cappuccino is espresso, steamed milk, and thick foam — no chocolate.',
+      C: 'Correct! A mocha (Caffè Mocha) combines espresso, chocolate sauce, and steamed milk, often topped with whipped cream.',
+      D: 'A macchiato is just espresso with a small mark of milk or foam — no chocolate, no extra milk.',
+    },
+  },
+  {
+    id: 'Q4',
+    label: 'Q4  Post-test',
+    question: 'Which of the following best describes the ingredient composition of a macchiato?',
+    correct: 'B',
+    options: [
+      { id:'A', text:'Equal parts espresso, steamed milk, and foam' },
+      { id:'B', text:'Mostly espresso with a small amount of steamed milk on top' },
+      { id:'C', text:'Espresso with a large amount of steamed milk and thin foam' },
+      { id:'D', text:'Espresso diluted with hot water' },
+    ],
+    explanations: {
+      A: 'Equal parts espresso, milk, and foam describes a cappuccino, not a macchiato.',
+      B: 'Correct! "Macchiato" means "stained" in Italian — it\'s a shot of espresso just marked with a small splash or dollop of milk/foam.',
+      C: 'Espresso with lots of steamed milk and a thin foam layer describes a latte.',
+      D: 'Espresso diluted with hot water is an Americano.',
+    },
+  },
+  {
+    id: 'Q5',
+    label: 'Q5  Post-test',
+    question: 'You are comparing a latte and a flat white side by side. Both are made with espresso and steamed milk. Which of the following best explains why the flat white tastes stronger?',
+    correct: 'C',
+    options: [
+      { id:'A', text:'The flat white uses whole milk instead of skim milk' },
+      { id:'B', text:'The flat white contains added sugar' },
+      { id:'C', text:'The flat white uses a double espresso shot with less total milk, making the espresso-to-milk ratio higher' },
+      { id:'D', text:'The flat white is served at a higher temperature' },
+    ],
+    explanations: {
+      A: 'Milk fat affects mouthfeel and sweetness, but not the intensity of the espresso flavour.',
+      B: 'Sugar is not a standard ingredient in either drink — this doesn\'t explain the strength difference.',
+      C: 'Correct! A flat white uses ristretto or double shots in a smaller volume with less milk, so the espresso-to-milk ratio is higher — making every sip taste bolder and more coffee-forward than a latte.',
+      D: 'Serving temperature affects how you perceive flavours slightly, but it doesn\'t change the underlying espresso-to-milk ratio.',
+    },
+  },
+];
+
+function PostSurveyScreen() {
+  const [answers, setAnswers] = useState({});
+  const [submitted, setSubmitted] = useState(false);
+  const allAnswered = POST_SURVEY_QUESTIONS.every(q => answers[q.id]);
+
+  const score = submitted
+    ? POST_SURVEY_QUESTIONS.filter(q => answers[q.id] === q.correct).length
+    : 0;
+  const total = POST_SURVEY_QUESTIONS.length;
+
+  return (
+    <div style={{minHeight:'100vh',background:'#FAF6F0',position:'relative'}}>
+      <div className="grain-overlay"/>
+      <div style={{maxWidth:680,margin:'0 auto',padding:'52px 28px 80px'}}>
+
+        {/* Header */}
+        <div style={{textAlign:'center',marginBottom:44}}>
+          <p style={{fontFamily:'DM Sans',fontSize:10,fontWeight:500,letterSpacing:'0.18em',textTransform:'uppercase',color:'rgba(61,31,0,0.38)',marginBottom:10}}>
+            Post-test Survey
+          </p>
+          <h1 style={{fontFamily:'Cormorant Garamond',fontSize:38,fontWeight:400,color:'#3D1F00',margin:0,marginBottom:10,lineHeight:1.15}}>
+            Knowledge Check
+          </h1>
+          <p style={{fontFamily:'DM Sans',fontSize:13,color:'rgba(61,31,0,0.48)',margin:0,lineHeight:1.6}}>
+            Let's see what you've learned about coffee ingredient ratios.
+          </p>
+        </div>
+
+        {/* Questions */}
+        {POST_SURVEY_QUESTIONS.map((q) => {
+          const chosen = answers[q.id];
+
+          return (
+            <div key={q.id} style={{marginBottom:36,padding:'24px 28px',borderRadius:20,background:'rgba(61,31,0,0.03)',border:'1px solid rgba(61,31,0,0.07)'}}>
+              <p style={{fontFamily:'DM Sans',fontSize:9,fontWeight:600,letterSpacing:'0.16em',textTransform:'uppercase',color:'rgba(139,82,48,0.7)',marginBottom:8}}>
+                {q.label}
+              </p>
+              <h3 style={{fontFamily:'DM Sans',fontSize:15,fontWeight:500,color:'#3D1F00',margin:0,marginBottom:16,lineHeight:1.5}}>
+                {q.question}
+              </h3>
+              <div style={{display:'flex',flexDirection:'column',gap:8}}>
+                {q.options.map(opt => {
+                  const selected = chosen === opt.id;
+                  const isThisCorrect = opt.id === q.correct;
+
+                  /* colour logic — neutral before submit, green/red after */
+                  let bg     = selected ? 'rgba(139,82,48,0.09)' : 'rgba(250,246,240,0.8)';
+                  let border = selected ? '2px solid #8B5230' : '2px solid rgba(61,31,0,0.08)';
+                  let badgeBg    = selected ? '#8B5230' : 'rgba(61,31,0,0.07)';
+                  let badgeColor = selected ? '#FAF6F0' : 'rgba(61,31,0,0.5)';
+                  let textColor  = selected ? '#3D1F00' : 'rgba(61,31,0,0.65)';
+                  let textWeight = selected ? 500 : 400;
+
+                  if (submitted) {
+                    if (isThisCorrect) {
+                      bg = 'rgba(52,168,83,0.09)'; border = '2px solid rgba(52,168,83,0.55)';
+                      badgeBg = '#276B35'; badgeColor = '#fff'; textColor = '#276B35'; textWeight = 600;
+                    } else if (selected) {
+                      bg = 'rgba(220,53,69,0.07)'; border = '2px solid rgba(220,53,69,0.4)';
+                      badgeBg = '#B91C1C'; badgeColor = '#fff'; textColor = '#B91C1C'; textWeight = 500;
+                    } else {
+                      bg = 'rgba(250,246,240,0.4)'; border = '2px solid rgba(61,31,0,0.04)';
+                      badgeBg = 'rgba(61,31,0,0.04)'; badgeColor = 'rgba(61,31,0,0.25)';
+                      textColor = 'rgba(61,31,0,0.3)'; textWeight = 400;
+                    }
+                  }
+
+                  return (
+                    <button key={opt.id}
+                      onClick={() => !submitted && setAnswers(prev => ({...prev, [q.id]: opt.id}))}
+                      style={{
+                        display:'flex', alignItems:'flex-start', gap:12, width:'100%',
+                        padding:'11px 16px', borderRadius:13,
+                        cursor: submitted ? 'default' : 'pointer',
+                        textAlign:'left', background: bg, border,
+                        transition:'all 0.18s ease',
+                      }}
+                      onMouseEnter={e => { if (!submitted && !selected) { e.currentTarget.style.borderColor='rgba(139,82,48,0.3)'; e.currentTarget.style.background='rgba(139,82,48,0.04)'; }}}
+                      onMouseLeave={e => { if (!submitted && !selected) { e.currentTarget.style.borderColor='rgba(61,31,0,0.08)'; e.currentTarget.style.background='rgba(250,246,240,0.8)'; }}}
+                    >
+                      {/* Badge */}
+                      <span style={{
+                        flexShrink:0, width:28, height:28, borderRadius:8, marginTop:1,
+                        display:'flex', alignItems:'center', justifyContent:'center',
+                        fontFamily:'DM Sans', fontSize:12, fontWeight:600,
+                        background: badgeBg, color: badgeColor, transition:'all 0.18s',
+                      }}>
+                        {submitted && isThisCorrect ? '✓' : submitted && selected && !isThisCorrect ? '✗' : opt.id}
+                      </span>
+
+                      {/* Text + explanation */}
+                      <div style={{flex:1}}>
+                        <span style={{fontFamily:'DM Sans',fontSize:13,color:textColor,fontWeight:textWeight,lineHeight:1.4}}>
+                          {opt.text}
+                        </span>
+                        {submitted && (selected || isThisCorrect) && q.explanations?.[opt.id] && (
+                          <p style={{fontFamily:'DM Sans',fontSize:11,margin:'6px 0 0',lineHeight:1.55,fontStyle:'italic',
+                            color: isThisCorrect ? 'rgba(39,107,53,0.72)' : 'rgba(185,28,28,0.65)'}}>
+                            {q.explanations[opt.id]}
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Checkmark before submit */}
+                      {!submitted && selected && (
+                        <span style={{marginLeft:'auto',flexShrink:0,marginTop:2}}>
+                          <svg viewBox="0 0 14 14" fill="none" width="14" height="14">
+                            <circle cx="7" cy="7" r="6.5" fill="#8B5230"/>
+                            <path d="M4 7l2 2 4-4" stroke="white" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
+                          </svg>
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+
+        {/* Score card (appears after submit) */}
+        {submitted && (
+          <div className="reveal-anim" style={{
+            marginBottom:32, padding:'24px 28px', borderRadius:20, textAlign:'center',
+            background: score === total ? 'rgba(52,168,83,0.07)' : 'rgba(200,134,74,0.07)',
+            border: `1px solid ${score === total ? 'rgba(52,168,83,0.28)' : 'rgba(200,134,74,0.28)'}`,
+          }}>
+            <div style={{fontSize:36,marginBottom:10}}>{score === total ? '🎉' : '📚'}</div>
+            <p style={{fontFamily:'Cormorant Garamond',fontSize:30,fontWeight:400,color:'#3D1F00',margin:0,marginBottom:8}}>
+              {score === total ? 'Perfect score!' : `${score} / ${total} correct`}
+            </p>
+            <p style={{fontFamily:'DM Sans',fontSize:13,color:'rgba(61,31,0,0.5)',margin:0,lineHeight:1.6}}>
+              {score === total
+                ? 'You nailed it — you\'ve mastered coffee ingredient ratios!'
+                : 'Review the explanations above to reinforce what you\'ve learned.'}
+            </p>
+          </div>
+        )}
+
+        {/* Submit / completion */}
+        <div style={{display:'flex',flexDirection:'column',alignItems:'center',gap:10}}>
+          {!submitted ? (
+            <>
+              <button className="start-btn" onClick={() => setSubmitted(true)}
+                style={{opacity: allAnswered ? 1 : 0.38, cursor: allAnswered ? 'pointer' : 'not-allowed',
+                  pointerEvents: allAnswered ? 'auto' : 'none'}}>
+                Submit Answers →
+              </button>
+              {!allAnswered && (
+                <p style={{fontFamily:'DM Sans',fontSize:11,color:'rgba(61,31,0,0.38)',margin:0}}>
+                  Please answer all questions to submit
+                </p>
+              )}
+            </>
+          ) : (
+            <div style={{textAlign:'center',marginTop:8}}>
+              <div style={{width:44,height:44,borderRadius:'50%',background:'rgba(61,31,0,0.06)',
+                border:'1px solid rgba(61,31,0,0.12)',display:'flex',alignItems:'center',
+                justifyContent:'center',fontSize:20,margin:'0 auto 12px'}}>
+                ☕
+              </div>
+              <p style={{fontFamily:'Cormorant Garamond',fontStyle:'italic',fontSize:17,color:'rgba(61,31,0,0.42)',margin:0}}>
+                Thanks for completing Brew Lab.
+              </p>
+            </div>
+          )}
+        </div>
+
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════
+   TASKS
+═══════════════════════════════════════════════════ */
+const TASKS = [
+  { id:1, title:'Task 1: Make Ice latte', target:'Caffè Latte', hot:false,
+    note:'Note: switch toggle to change between hot and cold drinks',
+    answer:{
+      mode:'Iced ❄️',
+      ingredients:[
+        {label:'Espresso', amount:'1 Shot — 30ml'},
+        {label:'Milk', amount:'Large — 160ml'},
+      ],
+      tip:'Switch the toggle to Iced mode before adding ingredients.',
+    },
+  },
+  { id:2, title:'Task 2: Make a hot cappuccino.', target:'Cappuccino', hot:true,
+    note:'Note: switch toggle to change between hot and cold drinks',
+    answer:{
+      mode:'Hot ♨️',
+      ingredients:[
+        {label:'Espresso', amount:'1 Shot — 30ml'},
+        {label:'Milk', amount:'Small — 80ml'},
+        {label:'Microfoam', amount:'Small — 80ml'},
+      ],
+      tip:'Equal parts milk and microfoam is the key to a cappuccino.',
+    },
+  },
+  { id:3, title:'Task 3: Create Your Own Drink', target:null, hot:null, optional:true,
+    note:'Build any drink you like and describe what it tastes like. This task is optional.' },
+];
+
+function getTaskFeedback(drinkInfo, task, isHot) {
+  if (!task || task.target === null) return null;
+  const nameOk = drinkInfo.name === task.target;
+  const tempOk = isHot === task.hot;
+  if (nameOk && tempOk) return { correct:true, msg:'Perfect! You nailed it.' };
+  if (nameOk && !tempOk) return { correct:false, msg:`Great drink! But switch to ${task.hot?'Hot':'Iced'} mode using the toggle.` };
+  return { correct:false, msg:`You made a ${drinkInfo.name}. The goal is a ${task.target} — keep experimenting!` };
+}
+
+/* ═══════════════════════════════════════════════════
+   INTRO SCREENS
+═══════════════════════════════════════════════════ */
+function VideoScreen({ onNext }) {
+  const [done, setDone] = useState(false);
+  return (
+    <div style={{minHeight:'100vh',background:'#FAF6F0',display:'flex',flexDirection:'column'}}>
+      <div className="grain-overlay"/>
+      <video src="intro.mp4" controls
+        style={{width:'100%',display:'block',flex:1,objectFit:'contain',maxHeight:'88vh'}}
+        onEnded={()=>setDone(true)}/>
+      <div style={{padding:'20px 0',display:'flex',flexDirection:'column',alignItems:'center',gap:8}}>
+        <button
+          onClick={done ? onNext : undefined}
+          style={{
+            fontSize:15, padding:'12px 40px', borderRadius:14, border:'none',
+            fontFamily:'DM Sans', fontWeight:500, transition:'all 0.35s ease',
+            cursor: done ? 'pointer' : 'not-allowed',
+            background: done ? '#276B35' : 'rgba(61,31,0,0.15)',
+            color: done ? '#FAF6F0' : 'rgba(61,31,0,0.35)',
+            boxShadow: done ? '0 6px 22px rgba(39,107,53,0.3)' : 'none',
+            transform: done ? 'translateY(0)' : 'none',
+          }}
+        >
+          {done ? 'Continue →' : 'Watch the video to continue'}
+        </button>
+        {!done && (
+          <p style={{fontFamily:'DM Sans',fontSize:10,color:'rgba(61,31,0,0.32)',letterSpacing:'0.05em',margin:0}}>
+            Button unlocks when the video finishes
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PracticeScreen({ onNext }) {
+  const [count, setCount] = useState(3);
+  useEffect(() => {
+    const t = setInterval(() => {
+      setCount(c => {
+        if (c <= 1) { clearInterval(t); onNext(); return 0; }
+        return c - 1;
+      });
+    }, 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  return (
+    <div style={{minHeight:'100vh',background:'#FAF6F0',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',position:'relative',gap:36}}>
+      <div className="grain-overlay"/>
+      <p style={{fontFamily:'DM Sans',fontWeight:600,letterSpacing:'0.06em',textTransform:'uppercase',color:'#8B5230',textAlign:'center',lineHeight:1.15,fontSize:'clamp(44px,7vw,80px)',margin:0}}>
+        INTERACTIVE<br/>PRACTICE
+      </p>
+      {/* Countdown dots */}
+      <div style={{display:'flex',gap:8,alignItems:'center'}}>
+        {[3,2,1].map(n => (
+          <div key={n} style={{
+            width: n === count ? 10 : 7,
+            height: n === count ? 10 : 7,
+            borderRadius:'50%',
+            background: n === count ? '#8B5230' : 'rgba(139,82,48,0.2)',
+            transition:'all 0.3s ease',
+          }}/>
+        ))}
+      </div>
+      <p style={{fontFamily:'DM Sans',fontSize:11,color:'rgba(61,31,0,0.32)',letterSpacing:'0.06em',margin:0,position:'absolute',bottom:32}}>
+        Starting in {count}…
+      </p>
+    </div>
+  );
+}
+
+function TaskScreen({ task, onStart, onSkip }) {
+  return (
+    <div style={{minHeight:'100vh',background:'#FAF6F0',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',gap:24,padding:40,position:'relative'}}>
+      <div className="grain-overlay"/>
+      {task.optional && (
+        <span style={{fontFamily:'DM Sans',fontSize:10,fontWeight:600,letterSpacing:'0.14em',textTransform:'uppercase',
+          color:'#8B5230',background:'rgba(139,82,48,0.1)',border:'1px solid rgba(139,82,48,0.22)',
+          padding:'4px 12px',borderRadius:999}}>
+          Optional
+        </span>
+      )}
+      <h1 style={{fontFamily:'DM Sans',fontWeight:700,color:'#8B5230',textAlign:'center',margin:0,lineHeight:1.2,fontSize:'clamp(28px,4.5vw,56px)'}}>
+        {task.title}
+      </h1>
+      <p style={{fontFamily:'DM Sans',fontSize:15,color:'rgba(61,31,0,0.48)',textAlign:'center',margin:0,maxWidth:480,lineHeight:1.6}}>
+        {task.note}
+      </p>
+      <div style={{display:'flex',alignItems:'center',gap:12,marginTop:8}}>
+        <button className="start-btn" onClick={onStart}>Start</button>
+        {task.optional && onSkip && (
+          <button className="try-again-btn" onClick={onSkip} style={{padding:'13px 24px',fontSize:14}}>
+            Skip →
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════
+   APP
+═══════════════════════════════════════════════════ */
+function App() {
+  const [phase, setPhase] = useState('survey'); // 'survey' | 'video' | 'practice' | 'task' | 'builder'
+  const [taskIndex, setTaskIndex] = useState(0);
+  const [layers, setLayers] = useState([]);
+  const [activeIng, setActiveIng] = useState(null);
+  const [isHot, setIsHot] = useState(true);
+  const [isFinished, setIsFinished] = useState(false);
+  const drinkInfo = useMemo(()=>detectDrink(layers),[layers]);
+
+  const currentTask = TASKS[taskIndex];
+  const isCustomTask = currentTask?.target === null;
+  const [flavorDesc, setFlavorDesc] = useState('');
+  const taskResult = useMemo(() => {
+    if (!isFinished || isCustomTask) return null;
+    return getTaskFeedback(drinkInfo, currentTask, isHot);
+  }, [isFinished, drinkInfo, isHot, taskIndex, isCustomTask]);
+
+  const openModal = k => setActiveIng(INGREDIENTS[k]);
+  const closeModal = () => setActiveIng(null);
+  const confirmIng = (ing, opt) => {
+    setLayers(prev=>[...prev,{id:Date.now(),type:ing.type,amount:opt.amount,unit:opt.unit,label:opt.label,color:ing.layerColor,solidColor:ing.solidColor}]);
+    setIsFinished(false);
+    closeModal();
+  };
+  const undo = () => { setLayers(p=>p.slice(0,-1)); setIsFinished(false); };
+  const reset = () => { setLayers([]); setIsFinished(false); };
+  const goNextTask = () => {
+    setLayers([]); setIsFinished(false); setFlavorDesc('');
+    setTaskIndex(i => i + 1);
+    setPhase('task');
+  };
+  const goToPost = () => setPhase('postsurvey');
+
+  if (phase === 'survey')     return <SurveyScreen onSubmit={()=>setPhase('video')} />;
+  if (phase === 'video')      return <VideoScreen onNext={()=>setPhase('practice')} />;
+  if (phase === 'practice')   return <PracticeScreen onNext={()=>setPhase('task')} />;
+  if (phase === 'task')       return <TaskScreen task={currentTask} onStart={()=>setPhase('builder')} onSkip={goToPost}/>;
+  if (phase === 'postsurvey') return <PostSurveyScreen />;
+
+  return (
+    <div style={{minHeight:'100vh',background:'linear-gradient(160deg,#FAF6F0 0%,#F5EDE0 50%,#FAF6F0 100%)',position:'relative'}}>
+      <div className="grain-overlay"/>
+
+      {/* Task notice banner */}
+      <div style={{
+        width:'100%', background:'linear-gradient(90deg,rgba(139,82,48,0.08),rgba(200,134,74,0.10),rgba(139,82,48,0.08))',
+        borderBottom:'1px solid rgba(139,82,48,0.14)',
+        display:'flex', alignItems:'center', justifyContent:'center', gap:10,
+        padding:'9px 28px',
+      }}>
+        <span style={{fontSize:14}}>📋</span>
+        <p style={{fontFamily:'DM Sans',fontSize:12,fontWeight:500,color:'rgba(61,31,0,0.72)',margin:0}}>
+          <span style={{fontWeight:600,color:'#8B5230'}}>{currentTask.title}</span>
+          <span style={{color:'rgba(61,31,0,0.42)',margin:'0 8px'}}>·</span>
+          {currentTask.note}
+        </p>
+      </div>
+
+      {/* Header */}
+      <header style={{
+        position:'sticky',top:0,zIndex:20,display:'flex',alignItems:'center',justifyContent:'space-between',
+        padding:'14px 28px',borderBottom:'1px solid rgba(61,31,0,0.07)',
+        background:'rgba(250,246,240,0.82)',backdropFilter:'blur(14px)',
+      }}>
+        <div style={{display:'flex',alignItems:'center',gap:12}}>
+          <div style={{width:36,height:36,borderRadius:12,background:'#1A0800',display:'flex',alignItems:'center',justifyContent:'center',fontSize:18,boxShadow:'0 3px 12px rgba(26,8,0,0.22)'}}>
+            ☕
+          </div>
+          <div>
+            <h1 style={{fontFamily:'Cormorant Garamond',fontSize:21,fontWeight:400,color:'#3D1F00',margin:0,lineHeight:1}}>Brew Lab</h1>
+            <p style={{fontFamily:'DM Sans',fontSize:9,letterSpacing:'0.18em',textTransform:'uppercase',color:'rgba(61,31,0,0.38)',margin:0,marginTop:2}}>Coffee Learning Studio</p>
+          </div>
+        </div>
+
+        {/* Hot/Cold toggle */}
+        <div style={{display:'flex',alignItems:'center',gap:10}}>
+          <span style={{fontFamily:'DM Sans',fontSize:11,color:'rgba(61,31,0,0.42)'}}>Mode</span>
+          <button className="toggle-pill" onClick={()=>setIsHot(h=>!h)}
+            style={{background:isHot?'linear-gradient(90deg,#C8864A,#8B4510)':'linear-gradient(90deg,#A0C8E8,#5090C0)',
+              boxShadow:isHot?'0 2px 10px rgba(200,134,74,0.28)':'0 2px 10px rgba(80,144,192,0.28)'}}>
+            <div className="toggle-thumb" style={{transform:isHot?'translateX(0)':'translateX(46px)'}}>
+              {isHot?'♨':'❄'}
+            </div>
+          </button>
+          <span style={{fontFamily:'DM Sans',fontSize:12,fontWeight:500,color:'rgba(61,31,0,0.58)',minWidth:28}}>
+            {isHot?'Hot':'Iced'}
+          </span>
+        </div>
+      </header>
+
+      {/* Main 3-column layout */}
+      <main style={{
+        position:'relative',zIndex:10,maxWidth:1100,margin:'0 auto',
+        padding:'28px 16px',
+        display:'grid',
+        gridTemplateColumns:'minmax(200px,230px) 1fr minmax(220px,268px)',
+        gap:16,
+      }}>
+        {/* LEFT */}
+        <IngredientPanel onSelect={openModal}/>
+
+        {/* CENTER */}
+        <div className="anim-up" style={{display:'flex',flexDirection:'column',alignItems:'center',gap:20,paddingTop:12}}>
+          <p style={{fontFamily:'DM Sans',fontSize:9,letterSpacing:'0.18em',textTransform:'uppercase',color:'rgba(61,31,0,0.32)'}}>Your Cup</p>
+          <CoffeeCup layers={layers} isHot={isHot} onUndo={undo} onReset={reset}
+            isFinished={isFinished} onFinish={()=>setIsFinished(true)} isCustomTask={isCustomTask}/>
+          <IngredientHistory layers={layers}/>
+
+          {/* Next task (green) — shown after correct answer, more tasks remain */}
+          {isFinished && taskResult?.correct && taskIndex < TASKS.length - 1 && (
+            <button className="finish-btn" onClick={goNextTask}
+              style={{background:'#276B35',boxShadow:'0 6px 24px rgba(39,107,53,0.25)'}}>
+              Next Task →
+            </button>
+          )}
+
+          {/* Custom task: flavor description + Continue */}
+          {isCustomTask && (
+            <div style={{width:'100%',maxWidth:240,display:'flex',flexDirection:'column',gap:10}}>
+              <p style={{fontFamily:'DM Sans',fontSize:9,fontWeight:500,letterSpacing:'0.14em',textTransform:'uppercase',color:'rgba(61,31,0,0.38)',margin:0,textAlign:'center'}}>
+                Describe your drink's flavor
+              </p>
+              <textarea
+                value={flavorDesc}
+                onChange={e=>setFlavorDesc(e.target.value)}
+                placeholder="e.g. Smooth and nutty with a hint of sweetness…"
+                rows={3}
+                style={{
+                  width:'100%',borderRadius:14,border:'1.5px solid rgba(61,31,0,0.12)',
+                  background:'rgba(250,246,240,0.9)',padding:'10px 13px',
+                  fontFamily:'DM Sans',fontSize:12,color:'#3D1F00',resize:'none',
+                  outline:'none',lineHeight:1.55,transition:'border-color 0.15s',
+                }}
+                onFocus={e=>e.target.style.borderColor='rgba(139,82,48,0.4)'}
+                onBlur={e=>e.target.style.borderColor='rgba(61,31,0,0.12)'}
+              />
+              <button className="finish-btn" onClick={goToPost}
+                style={{background:'#276B35',boxShadow:'0 6px 24px rgba(39,107,53,0.22)'}}>
+                Continue to Post-Survey →
+              </button>
+              <button className="try-again-btn" onClick={goToPost} style={{textAlign:'center'}}>
+                Skip →
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* RIGHT */}
+        <DrinkInfoPanel drinkInfo={drinkInfo} layers={layers}
+          isFinished={isCustomTask ? true : isFinished}
+          task={isCustomTask ? null : currentTask}
+          taskResult={isCustomTask ? null : taskResult}/>
+      </main>
+
+      {/* Footer hint */}
+      <div style={{position:'fixed',bottom:16,left:'50%',transform:'translateX(-50%)',pointerEvents:'none',zIndex:5}}>
+        <p style={{fontFamily:'DM Sans',fontSize:9,letterSpacing:'0.15em',textTransform:'uppercase',color:'rgba(61,31,0,0.2)'}}>
+          Click any ingredient to add it to your cup
+        </p>
+      </div>
+
+      {/* Modal */}
+      {activeIng && <IngredientModal ingredient={activeIng} onConfirm={confirmIng} onClose={closeModal}/>}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
